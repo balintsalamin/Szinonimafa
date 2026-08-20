@@ -1,0 +1,513 @@
+/* ============================================================
+   Szinonimafa - stílusok
+   Hangulat: régi magyar lexikon + sötétben növő gyökérzet.
+   ============================================================ */
+
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap");
+
+:root {
+  /* -- színek -- */
+  --ink-950: #12140f;
+  --ink-900: #1b1f17;
+  --ink-850: #212619;
+  --ink-800: #2a3021;
+  --paper: #ece4d1;
+  --paper-dim: #a79f8a;
+  --gold: #cda355;
+  --gold-soft: #8c7639;
+  --moss: #7c9a68;
+  --rust: #b0583f;
+
+  /* -- tipográfia -- */
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-body: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+
+  /* -- egyéb -- */
+  --radius-s: 8px;
+  --radius-m: 14px;
+  --dur: 550ms;
+  --dur-fast: 220ms;
+  --ease-grow: cubic-bezier(0.16, 0.9, 0.32, 1.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur: 1ms;
+    --dur-fast: 1ms;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  background: var(--ink-950);
+  color: var(--paper);
+  overflow: hidden;
+}
+
+button,
+input {
+  font-family: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+  border-radius: var(--radius-s);
+}
+
+/* ============================================================
+   App-váz
+   ============================================================ */
+
+.app {
+  height: 100dvh;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--ink-800);
+  background: linear-gradient(180deg, var(--ink-900), var(--ink-950));
+  flex-wrap: wrap;
+  position: relative;
+  z-index: 20;
+}
+
+.wordmark {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.35rem;
+  letter-spacing: 0.01em;
+  color: var(--gold);
+  white-space: nowrap;
+  margin: 0;
+}
+
+.wordmark span {
+  color: var(--paper-dim);
+  font-weight: 400;
+  font-style: italic;
+  font-size: 0.65em;
+  margin-left: 2px;
+}
+
+/* ============================================================
+   Kereső
+   ============================================================ */
+
+.search-wrap {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 180px;
+}
+
+.search-form {
+  display: flex;
+  gap: 8px;
+}
+
+.search-input {
+  flex: 1;
+  background: var(--ink-850);
+  border: 1px solid var(--ink-800);
+  color: var(--paper);
+  border-radius: var(--radius-s);
+  padding: 10px 14px;
+  font-size: 1rem;
+}
+
+.search-input::placeholder {
+  color: var(--paper-dim);
+}
+
+.search-input:disabled {
+  opacity: 0.6;
+}
+
+.search-btn {
+  background: var(--gold);
+  color: var(--ink-950);
+  border: none;
+  border-radius: var(--radius-s);
+  padding: 10px 18px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter var(--dur-fast) ease;
+}
+
+.search-btn:hover {
+  filter: brightness(1.1);
+}
+
+.search-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.suggestions {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--ink-850);
+  border: 1px solid var(--ink-800);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  z-index: 30;
+}
+
+.suggestions:empty {
+  display: none;
+}
+
+.suggestions button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--paper);
+  padding: 9px 14px;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+
+.suggestions button:hover,
+.suggestions button:focus-visible {
+  background: var(--ink-800);
+  color: var(--gold);
+}
+
+/* ============================================================
+   Beállítások
+   ============================================================ */
+
+.settings-btn {
+  background: none;
+  border: 1px solid var(--ink-800);
+  color: var(--paper-dim);
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 1.1rem;
+  flex: 0 0 auto;
+}
+
+.settings-btn:hover {
+  color: var(--gold);
+  border-color: var(--gold-soft);
+}
+
+.settings-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 18px;
+  width: min(280px, calc(100vw - 36px));
+  background: var(--ink-850);
+  border: 1px solid var(--ink-800);
+  border-radius: var(--radius-m);
+  padding: 16px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  z-index: 30;
+}
+
+.settings-panel[hidden] {
+  display: none;
+}
+
+.settings-panel label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  margin-bottom: 8px;
+}
+
+.settings-panel .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-panel input[type="range"] {
+  flex: 1;
+  accent-color: var(--gold);
+}
+
+.settings-panel .value {
+  font-family: var(--font-mono);
+  color: var(--gold);
+  min-width: 1.6em;
+  text-align: right;
+}
+
+.settings-panel .hint {
+  margin: 10px 0 0;
+  font-size: 0.78rem;
+  color: var(--paper-dim);
+  line-height: 1.4;
+}
+
+.reset-btn {
+  margin-top: 12px;
+  width: 100%;
+  background: none;
+  border: 1px solid var(--ink-800);
+  color: var(--rust);
+  padding: 8px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.reset-btn:hover {
+  border-color: var(--rust);
+}
+
+/* ============================================================
+   Kezdőállapot (chipek)
+   ============================================================ */
+
+.seed-row {
+  padding: 0 18px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: var(--ink-900);
+  border-bottom: 1px solid var(--ink-800);
+}
+
+.seed-row.hidden {
+  display: none;
+}
+
+.seed-label {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+  margin-right: 2px;
+}
+
+.chip {
+  background: var(--ink-850);
+  border: 1px solid var(--ink-800);
+  color: var(--paper);
+  padding: 6px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.chip:hover,
+.chip:focus-visible {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+/* ============================================================
+   Vászon / fa
+   ============================================================ */
+
+.canvas-wrap {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at center, rgba(124, 154, 104, 0.07), transparent 60%),
+    var(--ink-950);
+}
+
+.canvas-wrap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+
+.canvas-wrap svg:active {
+  cursor: grabbing;
+}
+
+.link {
+  fill: none;
+  stroke: var(--gold-soft);
+  stroke-width: 1.4px;
+  stroke-opacity: 0.55;
+}
+
+.node circle {
+  stroke-width: 1.6px;
+  transition: r var(--dur-fast) ease, filter var(--dur-fast) ease;
+}
+
+.node.leaf circle {
+  fill: var(--ink-900);
+  stroke: var(--paper-dim);
+  stroke-opacity: 0.6;
+}
+
+.node.expandable circle {
+  fill: var(--gold);
+  stroke: var(--gold);
+}
+
+.node.expanded circle {
+  fill: var(--ink-950);
+  stroke: var(--gold);
+}
+
+.node.root circle {
+  fill: var(--rust);
+  stroke: var(--rust);
+}
+
+.node:not(.leaf) {
+  cursor: pointer;
+}
+
+.node:hover circle,
+.node:focus-visible circle {
+  filter: brightness(1.25);
+}
+
+.node text {
+  font-family: var(--font-body);
+  font-size: 0.86rem;
+  fill: var(--paper);
+  paint-order: stroke;
+  stroke: var(--ink-950);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.node.root text.label {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  fill: var(--paper);
+}
+
+.node text.more-badge {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  fill: var(--gold);
+  cursor: pointer;
+  stroke-width: 3px;
+}
+
+.node text.more-badge:hover,
+.node text.more-badge:focus-visible {
+  text-decoration: underline;
+}
+
+/* -- üres / hiba / töltés állapotok a vászon fölött -- */
+
+.canvas-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.canvas-message[hidden] {
+  display: none;
+}
+
+.canvas-message-inner {
+  max-width: 420px;
+}
+
+.canvas-message h2 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-style: italic;
+  font-size: 1.5rem;
+  color: var(--paper-dim);
+  margin: 0 0 8px;
+}
+
+.canvas-message p {
+  color: var(--paper-dim);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.canvas-message.error h2 {
+  color: var(--rust);
+  font-style: normal;
+}
+
+/* ============================================================
+   Lábléc / forrásmegjelölés
+   ============================================================ */
+
+.attribution {
+  padding: 8px 18px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--paper-dim);
+  border-top: 1px solid var(--ink-800);
+  background: var(--ink-950);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.attribution a {
+  color: var(--paper-dim);
+}
+
+.attribution a:hover {
+  color: var(--gold);
+}
+
+/* ============================================================
+   Reszponzív
+   ============================================================ */
+
+@media (max-width: 560px) {
+  .topbar {
+    padding: 10px 12px;
+  }
+  .wordmark {
+    font-size: 1.1rem;
+    flex: 1 1 100%;
+    order: -1;
+  }
+  .seed-row {
+    padding: 0 12px 12px;
+  }
+  .attribution {
+    padding: 7px 12px;
+    font-size: 0.66rem;
+  }
+  .settings-panel {
+    right: 12px;
+  }
+}

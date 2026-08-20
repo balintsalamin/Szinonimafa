@@ -1,0 +1,9 @@
+{
+  "name": "szinonimafa",
+  "private": true,
+  "type": "module",
+  "description": "Magyar szinonimafa - böngészőben futó, statikus vizualizáció.",
+  "scripts": {
+    "test": "node tests/lexicon.test.mjs"
+  }
+}

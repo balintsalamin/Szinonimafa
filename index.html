@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Szinonimafa</title>
+<meta name="description" content="Magyar szinonimafa - írj be egy szót, és nézd végig, ahogy a rokon értelmű szavak ágakként bomlanak ki belőle." />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <p class="wordmark">Szinonimafa<span>magyar szórokonságok</span></p>
+
+    <div class="search-wrap">
+      <form class="search-form" id="search-form" autocomplete="off">
+        <input
+          type="text"
+          id="search-input"
+          class="search-input"
+          placeholder="Szótár betöltése…"
+          disabled
+          aria-label="Magyar szó"
+        />
+        <button type="submit" id="search-btn" class="search-btn" disabled>Keresés</button>
+      </form>
+      <div id="suggestions" class="suggestions" role="listbox" aria-label="Javaslatok"></div>
+    </div>
+
+    <button type="button" id="settings-btn" class="settings-btn" aria-label="Beállítások" title="Beállítások">
+      ⚙
+    </button>
+    <div id="settings-panel" class="settings-panel" hidden>
+      <label for="breadth-range">Ágak száma bővítésenként</label>
+      <div class="row">
+        <input type="range" id="breadth-range" />
+        <span id="breadth-value" class="value">10</span>
+      </div>
+      <p class="hint">Ennyi új szinonima jelenjen meg egyszerre, amikor kibontasz egy szót. Egy szó csak egyszer szerepel a fában, hogy átlátható maradjon.</p>
+      <button type="button" id="reset-btn" class="reset-btn">Fa törlése, kezdés elölről</button>
+    </div>
+  </header>
+
+  <div id="seed-row" class="seed-row">
+    <span class="seed-label">Próbáld ki:</span>
+  </div>
+
+  <div id="canvas-wrap" class="canvas-wrap">
+    <svg id="tree-canvas" aria-label="Szinonimafa vizualizáció"></svg>
+    <div id="canvas-message" class="canvas-message" hidden>
+      <div class="canvas-message-inner">
+        <h2 id="canvas-message-title"></h2>
+        <p id="canvas-message-body"></p>
+      </div>
+    </div>
+  </div>
+
+  <footer class="attribution">
+    <span>Adatforrás: Nyílt magyar szinonimaszótár, © Németh László, 2009 · GNU GPL v2</span>
+    <span><a href="https://github.com/wachin/libreoffice-dictionaries-collection" target="_blank" rel="noopener">forrás a GitHubon</a> · vizualizáció: D3.js</span>
+  </footer>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
