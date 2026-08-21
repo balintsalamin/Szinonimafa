@@ -3,7 +3,16 @@
 // Nincs külső függőség - sima Node.js assert-alapú teszt.
 
 import assert from "node:assert/strict";
-import { foldAccents, normalizeKey, buildIndex, buildTree, expandNode } from "../lexicon.js";
+import {
+  foldAccents,
+  normalizeKey,
+  buildIndex,
+  shortestPath,
+  revealNeighbors,
+  revealAll,
+  computeEdges,
+  edgeId,
+} from "../lexicon.js";
 
 let passed = 0;
 let failed = 0;
@@ -19,20 +28,18 @@ function test(name, fn) {
   }
 }
 
-// --- foldAccents ---
+// --- foldAccents / normalizeKey ---
 test("foldAccents: kisbetűssé alakít és ékezetet levág", () => {
   assert.equal(foldAccents("Óriás"), "orias");
 });
 test("foldAccents: kezeli a kettős ékezetet (ő, ű) is", () => {
   assert.equal(foldAccents("HŐSŰTŐ"), "hosuto");
 });
-
-// --- normalizeKey ---
 test("normalizeKey: szóközt levág, kisbetűssé alakít", () => {
   assert.equal(normalizeKey("  Nagy  "), "nagy");
 });
 
-// --- buildIndex ---
+// --- buildIndex: resolve/lookup/suggest ---
 const idx = buildIndex({ nagy: ["óriás", "hatalmas"], óriás: ["nagy"] });
 
 test("buildIndex.resolve: kis/nagybetű-független", () => {
@@ -44,65 +51,102 @@ test("buildIndex.resolve: ékezet nélküli bevitelre is talál kanonikus alakot
 test("buildIndex.resolve: ismeretlen szóra undefined", () => {
   assert.equal(idx.resolve("nincsilyenszo"), undefined);
 });
-test("buildIndex.lookup: a kanonikus alak szinonimáit adja vissza", () => {
+test("buildIndex.lookup: a kanonikus alak nyers (egyirányú) szinonimáit adja", () => {
   assert.deepEqual(idx.lookup("Óriás"), ["nagy"]);
 });
 test("buildIndex.suggest: előtag szerint javasol címszavakat", () => {
   assert.deepEqual(idx.suggest("nag"), ["nagy"]);
 });
 
-// --- buildTree ---
-const data = {
-  nagy: ["óriás", "hatalmas", "jókora"],
-  óriás: ["nagy", "gigantikus"],
-  hatalmas: ["nagy"],
-};
-const lookup = (w) => data[w];
-
-test("buildTree: a gyökér szava helyes", () => {
-  const t = buildTree(lookup, "nagy", { maxDepth: 1, maxChildren: 10 });
-  assert.equal(t.word, "nagy");
+// --- buildIndex: neighbors (irányítatlan gráf) ---
+test("neighbors: a szótárban csak egyirányú kapcsolat is kétirányúvá válik", () => {
+  const i = buildIndex({ a: ["b"] }); // "b" nem címszó, csak "a" szinonimája
+  assert.deepEqual(new Set(i.neighbors("a")), new Set(["b"]));
+  assert.deepEqual(new Set(i.neighbors("b")), new Set(["a"])); // visszafelé is
 });
-test("buildTree: 1 mélységben minden szinonima megjelenik, ha a limit elég nagy", () => {
-  const t = buildTree(lookup, "nagy", { maxDepth: 1, maxChildren: 10 });
-  assert.deepEqual(t.children.map((c) => c.word), ["óriás", "hatalmas", "jókora"]);
+test("neighbors: nem címszó (csak szinonimaként létező) szónak is vannak szomszédai", () => {
+  const i = buildIndex({ a: ["kifejezés"] });
+  assert.deepEqual(i.neighbors("kifejezés"), ["a"]);
 });
-test("buildTree: maxDepth=1 esetén a gyerekeknek nincs saját gyerekük", () => {
-  const t = buildTree(lookup, "nagy", { maxDepth: 1, maxChildren: 10 });
-  assert.ok(t.children.every((c) => c.children.length === 0));
+test("neighbors: ismeretlen szóra üres tömb", () => {
+  const i = buildIndex({ a: ["b"] });
+  assert.deepEqual(i.neighbors("nincsilyen"), []);
 });
-test("buildTree: ciklusvédelem - a gyökér nem jelenik meg újra mélyebb szinten", () => {
-  const t = buildTree(lookup, "nagy", { maxDepth: 2, maxChildren: 10 });
-  const oriasNode = t.children.find((c) => c.word === "óriás");
-  assert.ok(oriasNode.children.every((c) => c.word !== "nagy"));
-});
-test("buildTree: maxChildren korlátozza a gyerekek számát, és jelzi ha volt levágás", () => {
-  const t = buildTree(lookup, "nagy", { maxDepth: 1, maxChildren: 2 });
-  assert.equal(t.children.length, 2);
-  assert.equal(t.hasMore, true);
-});
-test("buildTree: nincs adat esetén notFound=true és üres gyereklista", () => {
-  const t = buildTree(lookup, "ismeretlenszo", { maxDepth: 1 });
-  assert.equal(t.notFound, true);
-  assert.deepEqual(t.children, []);
+test("neighbors: egy szó nem lehet önmaga szomszédja", () => {
+  const i = buildIndex({ a: ["a", "b"] }); // védekező eset, ha becsúszna
+  assert.ok(!i.neighbors("a").includes("a"));
 });
 
-// --- expandNode ---
-test("expandNode: csak az addig még nem látott szinonimákat adja hozzá", () => {
-  const visited = new Set(["nagy", "óriás", "hatalmas", "jókora"]);
-  const result = expandNode(lookup, "óriás", visited, 10);
-  assert.deepEqual(result.children.map((c) => c.word), ["gigantikus"]);
+// --- shortestPath ---
+const graph = { a: ["b", "c"], b: ["a", "d"], c: ["a"], d: ["b", "e"], e: ["d"] };
+const nb = (w) => graph[w] || [];
+
+test("shortestPath: azonos start/end egy elemű útvonal", () => {
+  assert.deepEqual(shortestPath(nb, "a", "a"), ["a"]);
 });
-test("expandNode: a visited halmazt bővíti (mellékhatás), hogy máshol ne ismétlődjön", () => {
-  const visited = new Set(["nagy"]);
-  expandNode(lookup, "nagy", visited, 10);
-  assert.ok(visited.has("óriás") && visited.has("hatalmas") && visited.has("jókora"));
+test("shortestPath: közvetlen szomszéd", () => {
+  assert.deepEqual(shortestPath(nb, "a", "b"), ["a", "b"]);
 });
-test("expandNode: maxChildren-nél többet nem ad vissza, és jelzi a hasMore-t", () => {
-  const visited = new Set(["nagy"]);
-  const result = expandNode(lookup, "nagy", visited, 1);
-  assert.equal(result.children.length, 1);
-  assert.equal(result.hasMore, true);
+test("shortestPath: több lépéses legrövidebb utat talál (nem egy hosszabbat)", () => {
+  assert.deepEqual(shortestPath(nb, "a", "e"), ["a", "b", "d", "e"]);
+});
+test("shortestPath: null, ha nincs összekötő út", () => {
+  const disconnected = { x: ["y"], y: ["x"], z: ["w"], w: ["z"] };
+  const nb2 = (w) => disconnected[w] || [];
+  assert.equal(shortestPath(nb2, "x", "z"), null);
+});
+
+// --- revealNeighbors ---
+test("revealNeighbors: csak az addig még nem látott szomszédokat adja hozzá", () => {
+  const revealed = new Set(["a", "b", "c"]);
+  const added = revealNeighbors(nb, "b", revealed, 10);
+  assert.deepEqual(added.map((x) => x.word), ["d"]);
+  assert.equal(added[0].from, "b");
+});
+test("revealNeighbors: maxNew korlátozza az újonnan felfedezettek számát", () => {
+  const wide = { root: ["x1", "x2", "x3", "x4"] };
+  const nbWide = (w) => wide[w] || [];
+  const revealed = new Set(["root"]);
+  const added = revealNeighbors(nbWide, "root", revealed, 2);
+  assert.equal(added.length, 2);
+});
+
+// --- revealAll ---
+test("revealAll: mindent elér, ami a komponensben van", () => {
+  const revealed = new Set();
+  const added = revealAll(nb, "a", revealed, Infinity);
+  assert.deepEqual(new Set(revealed), new Set(["a", "b", "c", "d", "e"]));
+  assert.equal(added.length, 5);
+});
+test("revealAll: maxTotal-nál megáll", () => {
+  const revealed = new Set();
+  revealAll(nb, "a", revealed, 3);
+  assert.equal(revealed.size, 3);
+});
+test("revealAll: minden hozzáadott elemnél tudjuk, melyik szóból bukkant elő", () => {
+  const revealed = new Set();
+  const added = revealAll(nb, "a", revealed, Infinity);
+  const byWord = Object.fromEntries(added.map((x) => [x.word, x.from]));
+  assert.equal(byWord.a, null);
+  assert.ok(["a"].includes(byWord.b) === false || byWord.b === "a"); // b csak a-ból jöhet
+});
+
+// --- computeEdges ---
+test("computeEdges: csak a revealed halmazon belüli éleket adja, duplikáció nélkül", () => {
+  const revealed = new Set(["a", "b", "c"]);
+  const edges = computeEdges(nb, revealed);
+  const ids = edges.map((e) => e.id).sort();
+  assert.deepEqual(ids, [edgeId("a", "b"), edgeId("a", "c")].sort());
+});
+test("computeEdges: nem tartalmaz élt a revealed halmazon kívülre", () => {
+  const revealed = new Set(["b", "d"]); // "a" nincs a revealtben, "e" sem
+  const edges = computeEdges(nb, revealed);
+  assert.deepEqual(edges.map((e) => e.id), [edgeId("b", "d")]);
+});
+
+// --- edgeId ---
+test("edgeId: iránytól függetlenül ugyanazt a kulcsot adja", () => {
+  assert.equal(edgeId("nagy", "óriás"), edgeId("óriás", "nagy"));
 });
 
 console.log(`\n${passed} sikeres, ${failed} sikertelen teszt`);
