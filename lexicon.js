@@ -103,7 +103,13 @@ export function buildIndex(rawData) {
     return set ? Array.from(set) : [];
   }
 
-  return { resolve, lookup, suggest, neighbors, words: Object.keys(rawData) };
+  /** Mint a `neighbors(word).length`, de tömb-allokáció nélkül. */
+  function neighborCount(word) {
+    const set = adjacency.get(word);
+    return set ? set.size : 0;
+  }
+
+  return { resolve, lookup, suggest, neighbors, neighborCount, words: Object.keys(rawData) };
 }
 
 /**
@@ -210,4 +216,48 @@ export function computeEdges(neighborsFn, revealed) {
 /** Stabil kulcs egy (rendezetlen) élpárhoz - ugyanaz, mint a computeEdges belső kulcsa. */
 export function edgeId(a, b) {
   return a < b ? `${a}\u0001${b}` : `${b}\u0001${a}`;
+}
+
+/**
+ * "Zsákutcák" (legfeljebb 1 megmaradó kapcsolattal rendelkező szavak)
+ * iteratív eltávolítása: ha egy szónak csak 1 (vagy 0) szomszédja marad a
+ * MÉG EL NEM TÁVOLÍTOTT csúcsok közt, az is zsákutcának számít - így egy
+ * teljes, sehova sem vezető lánc egyszerre lekopik, nem csak a legvégén lévő
+ * szó. A `protectedIds`-ben szereplő szavak (pl. a gyökér, vagy egy kiemelt
+ * legrövidebb út csúcsai) sosem kerülnek eltávolításra.
+ *
+ * @param {string[]} nodeIds
+ * @param {{source: string, target: string}[]} edges
+ * @param {Set<string>} protectedIds
+ * @returns {Set<string>} az eltávolítandó szavak halmaza
+ */
+export function computeDeadEnds(nodeIds, edges, protectedIds) {
+  const adjacency = new Map();
+  for (const id of nodeIds) adjacency.set(id, new Set());
+  for (const e of edges) {
+    if (adjacency.has(e.source)) adjacency.get(e.source).add(e.target);
+    if (adjacency.has(e.target)) adjacency.get(e.target).add(e.source);
+  }
+
+  const degree = new Map();
+  for (const [id, nbs] of adjacency) degree.set(id, nbs.size);
+
+  const removed = new Set();
+  const queue = [];
+  for (const [id, d] of degree) {
+    if (d <= 1 && !protectedIds.has(id)) queue.push(id);
+  }
+
+  let qi = 0;
+  while (qi < queue.length) {
+    const id = queue[qi++];
+    if (removed.has(id)) continue;
+    removed.add(id);
+    for (const nb of adjacency.get(id)) {
+      if (removed.has(nb) || protectedIds.has(nb)) continue;
+      degree.set(nb, degree.get(nb) - 1);
+      if (degree.get(nb) <= 1) queue.push(nb);
+    }
+  }
+  return removed;
 }

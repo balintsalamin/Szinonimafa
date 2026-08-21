@@ -4,13 +4,28 @@
 // fájl adatot tölt be, eseményeket köt be, és egy erő-alapú (force-directed)
 // hálóként rajzolja ki a felfedezett szavakat és kapcsolataikat.
 
-import { buildIndex, shortestPath, revealNeighbors, revealAll, computeEdges, edgeId } from "./lexicon.js";
+import {
+  buildIndex,
+  shortestPath,
+  revealNeighbors,
+  revealAll,
+  computeEdges,
+  computeDeadEnds,
+  edgeId,
+} from "./lexicon.js";
 
 const DEFAULT_MAX_CHILDREN = 10;
 const MIN_MAX_CHILDREN = 4;
 const MAX_MAX_CHILDREN = 16;
 const SEED_WORDS = ["nagy", "szép", "gyors", "boldog", "okos"];
 const EXPAND_ALL_CAP = 600;
+
+// pontméret a szinonimák száma szerint (ha a toggle be van kapcsolva) -
+// gyökvonás-skála, mert a KÖR TERÜLETE (nem a sugara) fejezze ki arányosan
+// a fokszámot, ez a helyes érzékelési megfeleltetés
+const DEGREE_DOMAIN_MAX = 80;
+const RADIUS_RANGE = [5, 20];
+const FIXED_RADIUS = { root: 10, normal: 6 };
 
 // zoom-szint küszöbök a felirat-áttetszőséghez (szemantikus zoom)
 const LOD_LOW = 0.7; // ez alatt: csak pontok
@@ -38,6 +53,8 @@ const els = {
   settingsPanel: document.getElementById("settings-panel"),
   breadthRange: document.getElementById("breadth-range"),
   breadthValue: document.getElementById("breadth-value"),
+  sizeByDegreeToggle: document.getElementById("size-by-degree-toggle"),
+  hideDeadEndsToggle: document.getElementById("hide-dead-ends-toggle"),
   expandAllBtn: document.getElementById("expand-all-btn"),
   expandAllHint: document.getElementById("expand-all-hint"),
   resetBtn: document.getElementById("reset-btn"),
@@ -56,12 +73,16 @@ const state = {
   index: null,
   revealed: new Set(), // felfedezett szavak
   nodeById: new Map(), // szó -> csomópont-objektum (a szimuláció mutálja)
-  nodes: [],
-  edges: [],
+  nodes: [], // TELJES felfedezett halmaz
+  edges: [], // TELJES felfedezett halmaz
+  visibleNodes: [], // a "zsákutcák elrejtése" szűrő UTÁN - ez kerül renderelésre/szimulálásra
+  visibleEdges: [],
   rootWord: null,
   highlightNodes: null, // Set<szó> | null - kiemelt (legrövidebb út) csúcsok
   highlightEdgeIds: null,
   maxChildren: DEFAULT_MAX_CHILDREN,
+  sizeByDegree: false,
+  hideDeadEnds: false,
 };
 
 let simulation, gLinks, gNodes, zoomG, zoomBehavior, linkSel, nodeSel;
@@ -252,10 +273,7 @@ async function onPathSubmit() {
     }
   });
 
-  state.nodes = Array.from(state.nodeById.values());
-  state.edges = computeEdges(state.index.neighbors, state.revealed);
-  updateSimulation(false);
-  renderStructure();
+  syncGraph(false);
   fitToBounds(true);
 
   els.expandAllBtn.disabled = false;
@@ -296,6 +314,18 @@ function wireSettings() {
     els.breadthValue.textContent = String(state.maxChildren);
   });
 
+  els.sizeByDegreeToggle.addEventListener("change", () => {
+    state.sizeByDegree = els.sizeByDegreeToggle.checked;
+    if (!state.index || state.nodeById.size === 0) return;
+    syncGraph(false);
+  });
+
+  els.hideDeadEndsToggle.addEventListener("change", () => {
+    state.hideDeadEnds = els.hideDeadEndsToggle.checked;
+    if (!state.index || state.nodeById.size === 0) return;
+    syncGraph(false);
+  });
+
   els.expandAllBtn.disabled = true;
   els.expandAllBtn.addEventListener("click", onExpandAll);
 
@@ -324,10 +354,7 @@ async function onExpandAll() {
   for (const { word, from } of added) {
     if (!state.nodeById.has(word)) seedNode(word, from);
   }
-  state.nodes = Array.from(state.nodeById.values());
-  state.edges = computeEdges(state.index.neighbors, state.revealed);
-  updateSimulation(true);
-  renderStructure();
+  syncGraph(true);
   fitToBounds(true);
 
   const capped = state.revealed.size >= EXPAND_ALL_CAP;
@@ -364,6 +391,8 @@ function resetGraph() {
   state.nodeById = new Map();
   state.nodes = [];
   state.edges = [];
+  state.visibleNodes = [];
+  state.visibleEdges = [];
   state.rootWord = null;
   state.highlightNodes = null;
   state.highlightEdgeIds = null;
@@ -395,6 +424,50 @@ function seedNode(word, fromWord) {
   return node;
 }
 
+// gyökvonás-skála: a kör TERÜLETE arányos a fokszámmal (nem a sugara),
+// ez a helyes érzékelési megfeleltetés kör alakú jelöléseknél
+const degreeRadiusScale = d3.scaleSqrt().domain([1, DEGREE_DOMAIN_MAX]).range(RADIUS_RANGE).clamp(true);
+
+function radiusFor(word, isRoot) {
+  if (!state.sizeByDegree) return isRoot ? FIXED_RADIUS.root : FIXED_RADIUS.normal;
+  return degreeRadiusScale(Math.max(state.index.neighborCount(word), 1));
+}
+
+/**
+ * A "zsákutcák elrejtése" kapcsoló hatását alkalmazza: ha be van kapcsolva,
+ * kiszűri azokat a szavakat (és a hozzájuk tartozó éleket), amiknek a
+ * JELENLEG LÁTHATÓ hálóban legfeljebb 1 kapcsolatuk van - a gyökér és egy
+ * esetleges kiemelt legrövidebb út csúcsai kivételével, azok sosem tűnnek el.
+ */
+function applyDeadEndFilter(nodes, edges) {
+  if (!state.hideDeadEnds) return { nodes, edges };
+  const protectedIds = new Set(state.rootWord ? [state.rootWord] : []);
+  if (state.highlightNodes) for (const w of state.highlightNodes) protectedIds.add(w);
+
+  const removed = computeDeadEnds(
+    nodes.map((n) => n.id),
+    edges,
+    protectedIds
+  );
+  if (removed.size === 0) return { nodes, edges };
+
+  return {
+    nodes: nodes.filter((n) => !removed.has(n.id)),
+    edges: edges.filter((e) => !removed.has(e.source) && !removed.has(e.target)),
+  };
+}
+
+/** Újraszámolja a teljes és a látható (szűrt) csúcs-/élhalmazt, és kirajzolja. */
+function syncGraph(bulk) {
+  state.nodes = Array.from(state.nodeById.values());
+  state.edges = computeEdges(state.index.neighbors, state.revealed);
+  const filtered = applyDeadEndFilter(state.nodes, state.edges);
+  state.visibleNodes = filtered.nodes;
+  state.visibleEdges = filtered.edges;
+  updateSimulation(bulk);
+  renderStructure();
+}
+
 function startGraph(canonical) {
   resetGraph();
   state.rootWord = canonical;
@@ -411,10 +484,7 @@ function startGraph(canonical) {
   for (const { word, from } of added) {
     if (!state.nodeById.has(word)) seedNode(word, from);
   }
-  state.nodes = Array.from(state.nodeById.values());
-  state.edges = computeEdges(state.index.neighbors, state.revealed);
-  updateSimulation(false);
-  renderStructure();
+  syncGraph(false);
   fitToBounds(true);
 
   els.expandAllBtn.disabled = false;
@@ -431,10 +501,7 @@ function onNodeActivate(word) {
   for (const { word: w, from } of added) {
     if (!state.nodeById.has(w)) seedNode(w, from);
   }
-  state.nodes = Array.from(state.nodeById.values());
-  state.edges = computeEdges(state.index.neighbors, state.revealed);
-  updateSimulation(false);
-  renderStructure();
+  syncGraph(false);
 }
 
 // ============================================================
@@ -446,7 +513,7 @@ function createSimulation() {
     .forceSimulation([])
     .force("link", d3.forceLink([]).id((d) => d.id).distance(55).strength(0.55))
     .force("charge", d3.forceManyBody().strength(-150).distanceMax(650))
-    .force("collide", d3.forceCollide(16))
+    .force("collide", d3.forceCollide((d) => radiusFor(d.id, d.isRoot) + 2))
     .force("x", d3.forceX(0).strength(0.02))
     .force("y", d3.forceY(0).strength(0.02))
     .on("tick", ticked)
@@ -454,8 +521,8 @@ function createSimulation() {
 }
 
 function updateSimulation(bulk) {
-  simulation.nodes(state.nodes);
-  simulation.force("link").links(state.edges);
+  simulation.nodes(state.visibleNodes);
+  simulation.force("link").links(state.visibleEdges);
   if (bulk) {
     simulation.stop();
     simulation.alpha(1);
@@ -534,7 +601,7 @@ function ariaLabelFor(d) {
 function renderStructure() {
   linkSel = gLinks
     .selectAll("line.link")
-    .data(state.edges, (d) => d.id)
+    .data(state.visibleEdges, (d) => d.id)
     .join(
       (enter) =>
         enter
@@ -553,7 +620,7 @@ function renderStructure() {
 
   nodeSel = gNodes
     .selectAll("g.node")
-    .data(state.nodes, (d) => d.id)
+    .data(state.visibleNodes, (d) => d.id)
     .join(
       (enter) => {
         const g = enter
@@ -576,8 +643,8 @@ function renderStructure() {
 
         const inner = g.append("g").attr("class", "node-inner");
         inner.append("circle");
-        inner.append("text").attr("class", "label").attr("dy", "0.31em").attr("y", -14);
-        inner.append("text").attr("class", "more-badge").attr("dy", "0.31em").attr("y", 14);
+        inner.append("text").attr("class", "label").attr("dy", "0.31em");
+        inner.append("text").attr("class", "more-badge").attr("dy", "0.31em");
 
         g.transition().duration(DURATION_FAST).style("opacity", 1);
         return g;
@@ -587,10 +654,11 @@ function renderStructure() {
     );
 
   nodeSel.attr("class", nodeClass).attr("aria-label", ariaLabelFor);
-  nodeSel.select("circle").attr("r", (d) => (d.isRoot ? 10 : 6));
-  nodeSel.select("text.label").text((d) => d.id);
+  nodeSel.select("circle").attr("r", (d) => radiusFor(d.id, d.isRoot));
+  nodeSel.select("text.label").attr("y", (d) => -(radiusFor(d.id, d.isRoot) + 8)).text((d) => d.id);
   nodeSel
     .select("text.more-badge")
+    .attr("y", (d) => radiusFor(d.id, d.isRoot) + 8)
     .text((d) => badgeText(d.id))
     .style("display", (d) => (badgeText(d.id) ? null : "none"));
 
@@ -624,7 +692,7 @@ function setupSvgSkeleton() {
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-      if (state.nodes.length) fitToBounds(false);
+      if (state.visibleNodes.length) fitToBounds(false);
     }, 150);
   });
 }
@@ -641,19 +709,19 @@ function applyZoomLOD(k) {
     nodeSel.select(".node-inner").attr("transform", `scale(${inv})`);
     const opacity = labelOpacityFor(k);
     nodeSel.selectAll("text").style("opacity", opacity);
-    els.zoomHint.hidden = !(state.nodes.length > 0 && opacity < 0.15);
+    els.zoomHint.hidden = !(state.visibleNodes.length > 0 && opacity < 0.15);
   } else {
     els.zoomHint.hidden = true;
   }
 }
 
 function fitToBounds(animated) {
-  if (state.nodes.length === 0) return;
+  if (state.visibleNodes.length === 0) return;
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  for (const n of state.nodes) {
+  for (const n of state.visibleNodes) {
     if (n.x < minX) minX = n.x;
     if (n.x > maxX) maxX = n.x;
     if (n.y < minY) minY = n.y;

@@ -276,6 +276,24 @@ input {
   line-height: 1.4;
 }
 
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  margin: 12px 0 0;
+  cursor: pointer;
+}
+
+.toggle-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--gold);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
 .path-panel {
   width: min(320px, calc(100vw - 36px));
 }

@@ -23,6 +23,14 @@ lépés a futtatáshoz, ingyenesen hosztolható GitHub Pages-en.
   jelenik meg; közelebb zoomolva fokozatosan előbukkannak a feliratok. A
   pontok és a betűméret zoomolás közben nagyjából állandó marad (nem nőnek/
   törpülnek a nagyítással), csak az, hogy látszik-e a felirat.
+- **Pontméret a szinonimák száma szerint** (kapcsolható) - minél több
+  szinonimája van egy szónak a teljes szótárban, annál nagyobb a pontja
+  (gyökvonás-skálával, hogy a kör TERÜLETE legyen arányos, ne a sugara).
+- **Zsákutcák elrejtése** (kapcsolható) - eltünteti azokat a szavakat,
+  amiknek a jelenleg látható hálóban legfeljebb 1 kapcsolatuk van, egészen
+  addig a pontig, ahol már legalább 2 kapcsolata van valaminek (egy egész
+  "sehova sem vezető" láncot kitakarít, nem csak a legvégét). A gyökér és
+  egy kiemelt legrövidebb út csúcsai sosem tűnnek el.
 - Kis/nagybetű- és ékezet-független keresés, előremenő javaslatok gépelés
   közben.
 
@@ -52,21 +60,25 @@ python3 -m http.server 8000
 - **`lexicon.js`** - tiszta, DOM-mentes logika: szó-normalizálás (kis/
   nagybetű és ékezet-független keresés), egy IRÁNYÍTATLAN szomszédsági gráf
   felépítése a nyers (egyirányú) szótárból, szélességi keresés a
-  legrövidebb úthoz, és a fokozatos "felfedezés" (mely szavak/élek látszanak
-  jelenleg).
+  legrövidebb úthoz, a fokozatos "felfedezés" (mely szavak/élek látszanak
+  jelenleg), és a "zsákutcák" (legfeljebb 1 kapcsolatú szavak) iteratív
+  kiszűrése.
 - **`app.js`** - betölti a `synonyms.json`-t, kezeli a keresőt/javaslatokat/
   panelt/beállításokat, és D3.js erő-szimulációval (`d3.forceSimulation`)
   kirajzolja a hálót. A zoom-kezelő minden zoom-eseménynél ellen-skálázza a
   csomópontokat (ezért állandó a méretük), és a zoom szinttől függően
-  állítja a feliratok áttetszőségét (szemantikus zoom).
+  állítja a feliratok áttetszőségét (szemantikus zoom). A "teljes" és a
+  "zsákutka-szűrt" csúcs-/élhalmaz külön van tartva, hogy a szűrő
+  bármikor ki-/bekapcsolható legyen anélkül, hogy elveszne a felfedezett
+  adat.
 - **`synonyms.json`** - 19 252 magyar szócikk szinonimáival (lásd
   [LICENSE-DATA.md](LICENSE-DATA.md) az eredetéről és a licencéről).
 
 ## Tesztek
 
 A tiszta logikának (`lexicon.js`) van egy kis, függőségmentes teszt-
-csomagja - többek közt a legrövidebb út és a ciklusmentes felfedezés
-helyességére:
+csomagja - többek közt a legrövidebb út, a ciklusmentes felfedezés és a
+zsákutca-kiszűrés helyességére:
 
 ```bash
 npm test

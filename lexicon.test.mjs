@@ -11,6 +11,7 @@ import {
   revealNeighbors,
   revealAll,
   computeEdges,
+  computeDeadEnds,
   edgeId,
 } from "../lexicon.js";
 
@@ -75,6 +76,11 @@ test("neighbors: ismeretlen szóra üres tömb", () => {
 test("neighbors: egy szó nem lehet önmaga szomszédja", () => {
   const i = buildIndex({ a: ["a", "b"] }); // védekező eset, ha becsúszna
   assert.ok(!i.neighbors("a").includes("a"));
+});
+test("neighborCount: ugyanazt adja, mint a neighbors(...).length, allokáció nélkül", () => {
+  const i = buildIndex({ nagy: ["óriás", "hatalmas"], óriás: ["nagy"] });
+  assert.equal(i.neighborCount("nagy"), i.neighbors("nagy").length);
+  assert.equal(i.neighborCount("nincsilyen"), 0);
 });
 
 // --- shortestPath ---
@@ -147,6 +153,42 @@ test("computeEdges: nem tartalmaz élt a revealed halmazon kívülre", () => {
 // --- edgeId ---
 test("edgeId: iránytól függetlenül ugyanazt a kulcsot adja", () => {
   assert.equal(edgeId("nagy", "óriás"), edgeId("óriás", "nagy"));
+});
+
+// --- computeDeadEnds ---
+test("computeDeadEnds: egy egyszerű láncot a védett végéig lekopaszt", () => {
+  // a - b - c - d, "a" védett
+  const edges = [
+    { source: "a", target: "b" },
+    { source: "b", target: "c" },
+    { source: "c", target: "d" },
+  ];
+  const removed = computeDeadEnds(["a", "b", "c", "d"], edges, new Set(["a"]));
+  assert.deepEqual(removed, new Set(["b", "c", "d"]));
+});
+test("computeDeadEnds: csillag alakban minden levelet eltávolít, csak a védett közép marad", () => {
+  const edges = [
+    { source: "a", target: "b" },
+    { source: "a", target: "c" },
+    { source: "a", target: "d" },
+  ];
+  const removed = computeDeadEnds(["a", "b", "c", "d"], edges, new Set(["a"]));
+  assert.deepEqual(removed, new Set(["b", "c", "d"]));
+});
+test("computeDeadEnds: egy kereszt-él megmenti a két csúcsot az eltávolítástól", () => {
+  // a-b, a-c, a-d, ÉS b-c is össze van kötve -> b és c így 2 kapcsolatú, marad
+  const edges = [
+    { source: "a", target: "b" },
+    { source: "a", target: "c" },
+    { source: "a", target: "d" },
+    { source: "b", target: "c" },
+  ];
+  const removed = computeDeadEnds(["a", "b", "c", "d"], edges, new Set(["a"]));
+  assert.deepEqual(removed, new Set(["d"]));
+});
+test("computeDeadEnds: a védett szavak sosem tűnnek el, még nulla kapcsolat esetén sem", () => {
+  const removed = computeDeadEnds(["a", "b"], [], new Set(["a", "b"]));
+  assert.deepEqual(removed, new Set());
 });
 
 console.log(`\n${passed} sikeres, ${failed} sikertelen teszt`);
