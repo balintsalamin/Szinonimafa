@@ -2,6 +2,11 @@
 // Tiszta, DOM-tól és D3-tól független logika.
 // Ez a fájl nem nyúl a képernyőhöz - csak adatot alakít adattá,
 // ezért egyszerűen tesztelhető sima Node.js-ből (lásd tests/lexicon.test.mjs).
+//
+// A szótár egy IRÁNYÍTATLAN gráfként van kezelve: ha "nagy" szinonimája
+// "óriás", azt úgy tekintjük, mintha "óriás" is "nagy" felé mutatna, még ha
+// a nyers szótárban ez csak egyirányúan van rögzítve. Ez teszi lehetővé a
+// legrövidebb út keresést és a teljes háló bejárását.
 
 const ACCENT_MAP = {
   á: "a", é: "e", í: "i",
@@ -9,40 +14,38 @@ const ACCENT_MAP = {
   ú: "u", ü: "u", ű: "u",
 };
 
-/**
- * Kisbetűssé alakít és leveszi a magyar ékezeteket (pl. "Őrült" -> "orult").
- * Arra kell, hogy ékezet nélkül gépelt szavakra is találjunk egyezést.
- */
+/** Kisbetűssé alakít és leveszi a magyar ékezeteket (pl. "Őrült" -> "orult"). */
 export function foldAccents(word) {
   return word
     .toLowerCase()
     .replace(/[áéíóöőúüű]/g, (ch) => ACCENT_MAP[ch] ?? ch);
 }
 
-/** Levágja a szóköröket, kisbetűssé alakít - a pontos (ékezethelyes) kulcshoz. */
+/** Levágja a szóközöket, kisbetűssé alakít - a pontos (ékezethelyes) kulcshoz. */
 export function normalizeKey(word) {
   return word.trim().toLowerCase();
 }
 
 /**
- * Előfeldolgozza a nyers { szó: [szinonimák...] } szótárat, hogy gyors,
- * kis/nagybetű- és ékezet-független keresést tegyen lehetővé.
+ * Előfeldolgozza a nyers { szó: [szinonimák...] } szótárat:
+ *  - gyors, kis/nagybetű- és ékezet-független kereséshez (resolve/lookup/suggest)
+ *  - egy irányítatlan szomszédsági gráfhoz (neighbors) a legrövidebb úthoz és
+ *    a teljes háló bejárásához.
  *
  * @param {Record<string, string[]>} rawData
  */
 export function buildIndex(rawData) {
-  const byKey = new Map(); // "orias" -> "óriás" (az eredeti, kanonikus alak)
+  const byKey = new Map(); // "orias" -> "óriás" (eredeti, kanonikus alak)
   const byFolded = new Map(); // "orias" (ékezet nélkül) -> "óriás"
 
   for (const word of Object.keys(rawData)) {
     const key = normalizeKey(word);
     if (!byKey.has(key)) byKey.set(key, word);
-
     const folded = foldAccents(word);
     if (!byFolded.has(folded)) byFolded.set(folded, word);
   }
 
-  /** Egy beírt szóhoz megkeresi a szótárban szereplő kanonikus alakot. */
+  /** Egy FELHASZNÁLÓ ÁLTAL BEÍRT szóhoz megkeresi a szótári kanonikus alakot. */
   function resolve(input) {
     if (!input) return undefined;
     const key = normalizeKey(input);
@@ -52,13 +55,13 @@ export function buildIndex(rawData) {
     return undefined;
   }
 
-  /** A beírt szó szinonimái (vagy undefined, ha nincs ilyen címszó). */
+  /** A beírt szó (nyers, egyirányú) szótári szinonimalistája. */
   function lookup(input) {
     const canonical = resolve(input);
     return canonical ? rawData[canonical] : undefined;
   }
 
-  /** Címszavak kis/nagybetű-független "kezdődik ezzel" kereséshez (javaslatokhoz). */
+  /** Címszavak "kezdődik ezzel" kereséshez (javaslatokhoz, ill. útvonal-végpontokhoz). */
   function suggest(prefix, limit = 8) {
     const key = normalizeKey(prefix);
     if (!key) return [];
@@ -72,72 +75,139 @@ export function buildIndex(rawData) {
     return out;
   }
 
-  return { resolve, lookup, suggest, words: Object.keys(rawData) };
+  // ---- irányítatlan szomszédsági gráf ----
+  const adjacency = new Map();
+  function addEdge(a, b) {
+    let set = adjacency.get(a);
+    if (!set) {
+      set = new Set();
+      adjacency.set(a, set);
+    }
+    set.add(b);
+  }
+  for (const [word, syns] of Object.entries(rawData)) {
+    for (const raw of syns) {
+      const target = resolve(raw) ?? raw; // ha maga is címszó, a kanonikus alakját használjuk
+      if (target === word) continue;
+      addEdge(word, target);
+      addEdge(target, word);
+    }
+  }
+
+  /**
+   * Egy MÁR KANONIKUS/GRÁFBELI szó közvetlen szomszédai (nem fuzzy - a
+   * felhasználói bevitelt előbb `resolve`-olni kell).
+   */
+  function neighbors(word) {
+    const set = adjacency.get(word);
+    return set ? Array.from(set) : [];
+  }
+
+  return { resolve, lookup, suggest, neighbors, words: Object.keys(rawData) };
 }
 
 /**
- * Felépíti egy gyökérszóból kiinduló szinonimafát `maxDepth` szintig.
- * Egy szó csak egyszer szerepelhet a fában (ciklusvédelem + átláthatóság),
- * ezt a `visited` halmaz tartja nyilván.
- *
- * @param {(word: string) => string[] | undefined} lookup
- * @param {string} rootWord
- * @param {{maxDepth?: number, maxChildren?: number, visited?: Set<string>}} [options]
- * @returns {{word: string, children: object[], hasMore: boolean, notFound: boolean}}
+ * Legrövidebb út két (már kanonikus) szó között, szélességi kereséssel.
+ * @param {(word: string) => string[]} neighborsFn
+ * @returns {string[] | null} a szavak sorozata start-tól end-ig, vagy null, ha nincs út
  */
-export function buildTree(lookup, rootWord, options = {}) {
-  const maxDepth = options.maxDepth ?? 1;
-  const maxChildren = options.maxChildren ?? 10;
-  const visited = options.visited ?? new Set([rootWord]);
-
-  function buildNode(word, depth, syns) {
-    const node = { word, children: [], hasMore: false, notFound: syns === undefined };
-    if (!syns || depth >= maxDepth) {
-      if (syns && syns.length > 0) node.hasMore = true;
-      return node;
-    }
-    let shown = 0;
-    for (const syn of syns) {
-      if (visited.has(syn)) continue;
-      if (shown >= maxChildren) {
-        node.hasMore = true;
-        break;
+export function shortestPath(neighborsFn, start, end) {
+  if (start === end) return [start];
+  const visited = new Set([start]);
+  const parent = new Map();
+  const queue = [start];
+  let qi = 0;
+  while (qi < queue.length) {
+    const current = queue[qi++];
+    for (const next of neighborsFn(current)) {
+      if (visited.has(next)) continue;
+      visited.add(next);
+      parent.set(next, current);
+      if (next === end) {
+        const path = [end];
+        let cur = end;
+        while (cur !== start) {
+          cur = parent.get(cur);
+          path.push(cur);
+        }
+        return path.reverse();
       }
-      visited.add(syn);
-      shown++;
-      node.children.push(buildNode(syn, depth + 1, lookup(syn)));
+      queue.push(next);
     }
-    return node;
   }
-
-  return buildNode(rootWord, 0, lookup(rootWord));
+  return null;
 }
 
 /**
- * Egy meglévő csomópont kibontása (rákattintásra hívjuk).
- * Ugyanazt a `visited` halmazt kell átadni, amit a fa többi része is használ,
- * hogy egy szó ne jelenhessen meg kétszer a fa különböző ágain.
+ * Egy szó eddig fel nem fedezett szomszédainak felfedése (kattintásra hívjuk).
+ * Mutálja a `revealed` halmazt.
  *
- * @param {(word: string) => string[] | undefined} lookup
- * @param {string} word
- * @param {Set<string>} visited
- * @param {number} [maxChildren=10]
- * @returns {{children: object[], hasMore: boolean}}
+ * @returns {{word: string, from: string}[]} az újonnan felfedezett szavak, és hogy melyik szóból bukkantak elő
  */
-export function expandNode(lookup, word, visited, maxChildren = 10) {
-  const syns = lookup(word) || [];
-  const children = [];
-  let hasMore = false;
-  let shown = 0;
-  for (const syn of syns) {
-    if (visited.has(syn)) continue;
-    if (shown >= maxChildren) {
-      hasMore = true;
-      break;
-    }
-    visited.add(syn);
-    shown++;
-    children.push({ word: syn, children: [], hasMore: false, notFound: lookup(syn) === undefined });
+export function revealNeighbors(neighborsFn, word, revealed, maxNew = 10) {
+  const added = [];
+  for (const next of neighborsFn(word)) {
+    if (revealed.has(next)) continue;
+    if (added.length >= maxNew) break;
+    revealed.add(next);
+    added.push({ word: next, from: word });
   }
-  return { children, hasMore };
+  return added;
+}
+
+/**
+ * Az induló szóból elérhető ÖSSZES szó felfedése szélességi kereséssel,
+ * opcionális felső korláttal (teljesítmény-védelem nagy, sűrű komponensek ellen).
+ * Mutálja a `revealed` halmazt.
+ *
+ * @returns {{word: string, from: string | null}[]}
+ */
+export function revealAll(neighborsFn, startWord, revealed, maxTotal = Infinity) {
+  const added = [];
+  if (!revealed.has(startWord)) {
+    revealed.add(startWord);
+    added.push({ word: startWord, from: null });
+  }
+  const queue = [startWord];
+  let qi = 0;
+  while (qi < queue.length && revealed.size < maxTotal) {
+    const current = queue[qi++];
+    for (const next of neighborsFn(current)) {
+      if (revealed.has(next)) continue;
+      if (revealed.size >= maxTotal) break;
+      revealed.add(next);
+      added.push({ word: next, from: current });
+      queue.push(next);
+    }
+  }
+  return added;
+}
+
+/**
+ * Az összes él, aminek MINDKÉT végpontja szerepel a `revealed` halmazban -
+ * ez adja a "hálót": nemcsak a felfedezés-fa élei, hanem minden valódi
+ * szótári kapcsolat a jelenleg látható szavak között.
+ *
+ * @returns {{id: string, source: string, target: string}[]}
+ */
+export function computeEdges(neighborsFn, revealed) {
+  const edges = [];
+  const seen = new Set();
+  for (const word of revealed) {
+    for (const next of neighborsFn(word)) {
+      if (next === word || !revealed.has(next)) continue;
+      const a = word < next ? word : next;
+      const b = word < next ? next : word;
+      const key = `${a}\u0001${b}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push({ id: key, source: a, target: b });
+    }
+  }
+  return edges;
+}
+
+/** Stabil kulcs egy (rendezetlen) élpárhoz - ugyanaz, mint a computeEdges belső kulcsa. */
+export function edgeId(a, b) {
+  return a < b ? `${a}\u0001${b}` : `${b}\u0001${a}`;
 }
