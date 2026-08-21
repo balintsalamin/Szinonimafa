@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Szinonimafa</title>
-<meta name="description" content="Magyar szinonimafa - írj be egy szót, és nézd végig, ahogy a rokon értelmű szavak ágakként bomlanak ki belőle." />
+<meta name="description" content="Magyar szinonimaháló - írj be egy szót, és nézd végig, ahogy a rokon értelmű szavak hálóként bomlanak ki belőle. Legrövidebb út két szó között, és teljes háló nézet is elérhető." />
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -28,17 +28,37 @@
       <div id="suggestions" class="suggestions" role="listbox" aria-label="Javaslatok"></div>
     </div>
 
-    <button type="button" id="settings-btn" class="settings-btn" aria-label="Beállítások" title="Beállítások">
-      ⚙
-    </button>
+    <div class="icon-buttons">
+      <button type="button" id="path-btn" class="settings-btn" aria-label="Legrövidebb út két szó között" title="Legrövidebb út">
+        ↔
+      </button>
+      <button type="button" id="settings-btn" class="settings-btn" aria-label="Beállítások" title="Beállítások">
+        ⚙
+      </button>
+    </div>
+    <div id="path-panel" class="settings-panel path-panel" hidden>
+      <label for="path-input-a">Legrövidebb út két szó között</label>
+      <div class="path-row">
+        <input type="text" id="path-input-a" class="search-input" placeholder="első szó…" autocomplete="off" />
+        <span class="path-sep">→</span>
+        <input type="text" id="path-input-b" class="search-input" placeholder="második szó…" autocomplete="off" />
+      </div>
+      <button type="button" id="path-btn-submit" class="search-btn path-submit">Út megkeresése</button>
+      <p id="path-status" class="hint" role="status"></p>
+    </div>
+
     <div id="settings-panel" class="settings-panel" hidden>
       <label for="breadth-range">Ágak száma bővítésenként</label>
       <div class="row">
         <input type="range" id="breadth-range" />
         <span id="breadth-value" class="value">10</span>
       </div>
-      <p class="hint">Ennyi új szinonima jelenjen meg egyszerre, amikor kibontasz egy szót. Egy szó csak egyszer szerepel a fában, hogy átlátható maradjon.</p>
-      <button type="button" id="reset-btn" class="reset-btn">Fa törlése, kezdés elölről</button>
+      <p class="hint">Ennyi új szinonima jelenjen meg egyszerre, amikor kibontasz egy szót.</p>
+
+      <button type="button" id="expand-all-btn" class="expand-all-btn">Mutasd az egész hálót</button>
+      <p id="expand-all-hint" class="hint">A jelenlegi szóból elérhető összes szót és kapcsolatot felfedi - sűrű lehet, ilyenkor messziről csak pontokat látsz, közelebb zoomolva jönnek elő a szavak.</p>
+
+      <button type="button" id="reset-btn" class="reset-btn">Háló törlése, kezdés elölről</button>
     </div>
   </header>
 
@@ -47,13 +67,14 @@
   </div>
 
   <div id="canvas-wrap" class="canvas-wrap">
-    <svg id="tree-canvas" aria-label="Szinonimafa vizualizáció"></svg>
+    <svg id="tree-canvas" aria-label="Szinonimaháló vizualizáció"></svg>
     <div id="canvas-message" class="canvas-message" hidden>
       <div class="canvas-message-inner">
         <h2 id="canvas-message-title"></h2>
         <p id="canvas-message-body"></p>
       </div>
     </div>
+    <div id="zoom-hint" class="zoom-hint" hidden>zoomolj közelebb a szavakért</div>
   </div>
 
   <footer class="attribution">
